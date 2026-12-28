@@ -10,7 +10,7 @@ Etiketten auf dem Katasymbol T50M Pro drucken: Zeilen tippen und gestalten, Quer
 
 **Inoffizielles Projekt**, ohne Verbindung zum Hersteller des Druckers. Ausprobiert nur mit dem T50M Pro und Etiketten 50 × 80 mm, Nutzung auf eigene Gefahr.
 
-**Stand:** 28.12.2026, Version 0.1.0 veröffentlicht. Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh, Zierlinie und Zierzeichen, acht Zeilen. Automatische Tests bestanden. Die erste Version ist mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, die Zeilengestaltung noch nicht gedruckt.
+**Stand:** 28.12.2026, Version 0.1.0 veröffentlicht. Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh, Zierlinie und Zierzeichen, acht Zeilen. Automatische Tests bestanden. Mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, Probedruck mit unterschiedlich gestalteten Zeilen und Zierlinie passt.
 
 ## Bedienung
 
@@ -64,5 +64,4 @@ MIT, siehe `LICENSE`. Übernommene Teile und ihre Lizenzen stehen in `LIZENZHINW
 
 ## Offene Punkte
 
-- Etikett mit unterschiedlich gestalteten Zeilen drucken und prüfen.
 - Feste Wartezeiten beim Drucken (rund 0,8 s je Auftrag) sind aus der Web-App übernommen. Kürzen schrittweise und mit Probedrucken.
