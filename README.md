@@ -2,13 +2,15 @@
 
 Etiketten auf dem Katasymbol T50M Pro drucken: Zeilen tippen und gestalten, Quer- oder Hochformat wählen, drucken. Eine einzige EXE für Windows, per USB, ohne Treiber, Konto oder Internet.
 
+**[Kataprint für Windows herunterladen](https://github.com/Robrevolver/kataprint/releases/latest)** – ZIP entpacken, `kataprint.exe` starten. Die EXE ist nicht signiert, Windows kann beim ersten Start warnen.
+
 ![Kataprint mit einem Beispieletikett](docs/kataprint.png)
 
-> **In English:** Kataprint is a small Windows program for printing labels on the Katasymbol T50M Pro over USB, with no driver, account or internet connection. Each line has its own font, size and alignment. The user interface is in German only. Unofficial project, not affiliated with the manufacturer. Tested only with a T50M Pro and 50 × 80 mm labels. Build it with `cargo build --release`.
+> **In English:** Kataprint is a small Windows program for printing labels on the Katasymbol T50M Pro over USB, with no driver, account or internet connection. Each line has its own font, size and alignment. The user interface is in German only. Unofficial project, not affiliated with the manufacturer. Tested only with a T50M Pro and 50 × 80 mm labels. [Download the latest version](https://github.com/Robrevolver/kataprint/releases/latest) or build it with `cargo build --release`.
 
 **Inoffizielles Projekt**, ohne Verbindung zum Hersteller des Druckers. Ausprobiert nur mit dem T50M Pro und Etiketten 50 × 80 mm, Nutzung auf eigene Gefahr.
 
-**Stand:** 28.12.2026, Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh, Zierlinie und Zierzeichen, acht Zeilen. Automatische Tests bestanden. Die erste Version ist mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, die Zeilengestaltung noch nicht gedruckt.
+**Stand:** 28.12.2026, Version 0.1.0 veröffentlicht. Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh, Zierlinie und Zierzeichen, acht Zeilen. Automatische Tests bestanden. Die erste Version ist mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, die Zeilengestaltung noch nicht gedruckt.
 
 ## Bedienung
 
