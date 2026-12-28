@@ -1,0 +1,5 @@
+# Build-Ausgaben
+/target
+
+# Kopie der fertigen EXE (entsteht aus `cargo build --release`)
+/kataprint.exe
