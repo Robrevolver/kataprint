@@ -27,7 +27,7 @@ use image::{DynamicImage, GrayImage, RgbaImage};
 
 use bitmap::Bitmap;
 use printer::{Event, Job, Status};
-use render::{Design, Extra, Line, Renderer, Side};
+use render::{Design, Extra, Line, ORNAMENTS, Renderer, Side};
 use store::Store;
 
 const PRINT_KEY: Modifiers = Modifiers::CTRL;
@@ -42,7 +42,7 @@ fn main() -> eframe::Result {
             .with_title(if demo { "Kataprint (Demo ohne Drucker)" } else { "Kataprint" })
             // Die Titelleiste zeichnet Kataprint selbst.
             .with_decorations(false)
-            .with_inner_size([980.0, 680.0])
+            .with_inner_size([980.0, 760.0])
             .with_min_inner_size([760.0, 600.0])
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
@@ -225,9 +225,10 @@ impl App {
         self.store.save();
         self.make_thumbs(ctx);
         self.copies = 1;
-        // Erste Zeile markieren: Lostippen beginnt das nächste Etikett.
-        self.line = 0;
-        focus_line(ctx, 0, 0, self.store.design.lines[0].text.chars().count());
+        // Erste beschriebene Zeile markieren: Lostippen beginnt das nächste Etikett.
+        let lines = &self.store.design.lines;
+        self.line = lines.iter().position(|l| !l.text.trim().is_empty()).unwrap_or(0);
+        focus_line(ctx, self.line, 0, lines[self.line].text.chars().count());
     }
 
     fn use_picture(&mut self, result: Result<(String, GrayImage), String>) {
@@ -269,20 +270,46 @@ impl App {
         self.line_keys(ctx);
     }
 
-    /// Enter bricht um, Rücktaste am Zeilenanfang verbindet, Pfeile wechseln die Zeile.
+    /// Eine noch unberührte Zeile übernimmt die Gestaltung der Zeile darüber.
+    fn enter_line(&mut self, i: usize) {
+        self.line = i;
+        let lines = &mut self.store.design.lines;
+        if i > 0 && lines[i] == Line::default() {
+            lines[i] = lines[i - 1].with_text(String::new());
+        }
+    }
+
+    /// Markierter Bereich einer Zeile, sonst zweimal die Stelle des Cursors.
+    fn selection(&self, ctx: &egui::Context, i: usize) -> (usize, usize) {
+        let count = self.store.design.lines[i].text.chars().count();
+        let range = egui::text_edit::TextEditState::load(ctx, line_id(i)).and_then(|s| s.cursor.char_range());
+        range.map_or((count, count), |r| {
+            let (a, b) = (usize::from(r.primary.index), usize::from(r.secondary.index));
+            (a.min(b).min(count), a.max(b).min(count))
+        })
+    }
+
+    /// Setzt Text an die Stelle des Cursors in der gewählten Zeile.
+    fn insert(&mut self, ctx: &egui::Context, text: &str) {
+        let (from, to) = self.selection(ctx, self.line);
+        let line = &mut self.store.design.lines[self.line].text;
+        let before: String = line.chars().take(from).collect();
+        let after: String = line.chars().skip(to).collect();
+        *line = format!("{before}{text}{after}");
+        let at = from + text.chars().count();
+        focus_line(ctx, self.line, at, at);
+    }
+
+    /// Enter geht in die nächste Zeile oder teilt, Rücktaste am Zeilenanfang verbindet,
+    /// Pfeile wechseln die Zeile.
     fn line_keys(&mut self, ctx: &egui::Context) {
         let i = self.line;
         if ctx.memory(|m| m.focused()) != Some(line_id(i)) {
             return;
         }
+        let (from, to) = self.selection(ctx, i);
         let lines = &mut self.store.design.lines;
         let count = lines[i].text.chars().count();
-        let range = egui::text_edit::TextEditState::load(ctx, line_id(i)).and_then(|s| s.cursor.char_range());
-        let (from, to) = range.map_or((count, count), |r| {
-            let (a, b) = (usize::from(r.primary.index), usize::from(r.secondary.index));
-            (a.min(b).min(count), a.max(b).min(count))
-        });
-
         // Mehrzeiliges Einfügen behält seine Umbrüche.
         let pasted = ctx.input_mut(|input| {
             let at = input.events.iter().position(|e| matches!(e, egui::Event::Paste(t) if t.trim_end().contains('\n')))?;
@@ -292,18 +319,38 @@ impl App {
             }
         });
         let enter = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-        if let Some(insert) = pasted.or(enter.then(|| "\n".into())) {
+        if enter && from == count && lines.get(i + 1).is_none_or(|l| l.text.is_empty()) {
+            // Darunter ist frei: einfach weitergehen.
+            if i + 1 < lines.len() {
+                self.enter_line(i + 1);
+                focus_line(ctx, i + 1, 0, 0);
+            }
+        } else if let Some(insert) = pasted.or(enter.then(|| "\n".into())) {
             let before: String = lines[i].text.chars().take(from).collect();
             let after: String = lines[i].text.chars().skip(to).collect();
             let new: Vec<Line> =
                 format!("{before}{insert}{after}").split('\n').map(|t| lines[i].with_text(t.into())).collect();
-            self.line = i + new.len() - 1;
-            let cursor = lines[i].text.chars().count() - to;
-            let end = new[new.len() - 1].text.chars().count();
-            lines.splice(i..=i, new);
-            focus_line(ctx, self.line, end - cursor, end - cursor);
+            let last = i + new.len() - 1;
+            let end = new[new.len() - 1].text.chars().count() - (count - to);
+            let mut all = lines.clone();
+            all.splice(i..=i, new);
+            // Platz schaffen, indem freie Zeilen am Ende wegfallen.
+            while all.len() > lines.len() && all.last().is_some_and(|l| l.text.is_empty()) {
+                all.pop();
+            }
+            if all.len() > lines.len() {
+                self.message = Some((format!("Kein Platz: Das Etikett hat {} Zeilen", lines.len()), true));
+                return;
+            }
+            // Wurden beim Kürzen eingefügte Leerzeilen am Ende entfernt, bleibt der Cursor in der letzten.
+            self.line = last.min(all.len() - 1);
+            *lines = all;
+            self.message = None;
+            focus_line(ctx, self.line, end, end);
         } else if i > 0 && to == 0 && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Backspace)) {
             let removed = lines.remove(i);
+            // Die Zeilenzahl bleibt gleich, unten kommt eine freie nach.
+            lines.push(Line::default());
             self.line = i - 1;
             let end = lines[i - 1].text.chars().count();
             lines[i - 1].text.push_str(&removed.text);
@@ -313,8 +360,8 @@ impl App {
             let down =
                 i + 1 < lines.len() && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowDown));
             if up || down {
-                self.line = if up { i - 1 } else { i + 1 };
-                let at = from.min(lines[self.line].text.chars().count());
+                self.enter_line(if up { i - 1 } else { i + 1 });
+                let at = from.min(self.store.design.lines[self.line].text.chars().count());
                 focus_line(ctx, self.line, at, at);
             }
         }
@@ -325,46 +372,74 @@ impl App {
         ui.horizontal(|ui| {
             heading(ui, "Zeilen");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Leeren").on_hover_text("Neues Etikett mit der Gestaltung der ersten Zeile").clicked() {
-                    let lines = &mut self.store.design.lines;
-                    lines.truncate(1);
-                    lines[0].text.clear();
+                if ui.button("Leeren").on_hover_text("Alle Texte löschen, die Gestaltung bleibt").clicked() {
+                    self.store.design.lines.iter_mut().for_each(|l| l.text.clear());
                     self.line = 0;
                     focus_line(ui.ctx(), 0, 0, 0);
                 }
+                self.ornaments(ui);
             });
         });
-        let count = self.store.design.lines.len();
-        let mut remove = None;
-        for (i, line) in self.store.design.lines.iter_mut().enumerate() {
+        let empty = !self.store.design.has_text();
+        let mut entered = None;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            for (i, line) in self.store.design.lines.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    theme::square(ui);
+                    if i == self.line {
+                        ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(2.0, theme::BLACK);
+                    }
+                    ui.add_sized([12.0, 26.0], egui::Label::new((i + 1).to_string()));
+                    let edit = egui::TextEdit::singleline(&mut line.text)
+                        .id(line_id(i))
+                        .hint_text(if empty && i == 0 { "Hier tippen, Enter für nächste Zeile" } else { "" })
+                        .desired_width(f32::INFINITY);
+                    let resp = ui.add(edit);
+                    if self.first_frame && i == 0 {
+                        resp.request_focus();
+                    }
+                    if resp.gained_focus() {
+                        entered = Some(i);
+                    }
+                });
+            }
+        });
+        if let Some(i) = entered {
+            self.enter_line(i);
+        }
+    }
+
+    /// Auswahl von Zierzeichen; bleibt offen, damit mehrere nacheinander gehen.
+    fn ornaments(&mut self, ui: &mut Ui) {
+        const ROW: usize = 9;
+        const READY: [&str; 4] = ["★ ★ ★", "– ❦ –", "● ● ●", "❧ ☙"];
+        let button = ui.button("★ Zierzeichen").on_hover_text("An der Stelle des Cursors einfügen");
+        let mut chosen = None;
+        egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            theme::square(ui);
+            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+            let signs: Vec<String> = ORNAMENTS.chars().map(Into::into).collect();
+            for row in signs.chunks(ROW) {
+                ui.horizontal(|ui| {
+                    for sign in row {
+                        if ui.add_sized([30.0, 28.0], egui::Button::new(RichText::new(sign).size(17.0))).clicked() {
+                            chosen = Some(sign.clone());
+                        }
+                    }
+                });
+            }
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                theme::square(ui);
-                if i == self.line {
-                    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(2.0, theme::BLACK);
-                }
-                let width = ui.available_width() - if count > 1 { 40.0 } else { 0.0 };
-                let edit = egui::TextEdit::singleline(&mut line.text)
-                    .id(line_id(i))
-                    .hint_text(if count == 1 { "Hier tippen, Enter für neue Zeile" } else { "Leerzeile" })
-                    .font(egui::FontId::proportional(17.0))
-                    .desired_width(width);
-                let resp = ui.add(edit);
-                if self.first_frame && i == 0 {
-                    resp.request_focus();
-                }
-                if resp.gained_focus() {
-                    self.line = i;
-                }
-                if count > 1 && ui.button("×").on_hover_text("Zeile entfernen").clicked() {
-                    remove = Some(i);
+                for text in READY {
+                    if ui.button(text).clicked() {
+                        chosen = Some(text.into());
+                    }
                 }
             });
-        }
-        if let Some(i) = remove {
-            self.store.design.lines.remove(i);
-            if self.line > i || self.line == count - 1 {
-                self.line -= 1;
-            }
+        });
+        if let Some(text) = chosen {
+            self.insert(ui.ctx(), &text);
         }
     }
 
@@ -372,9 +447,7 @@ impl App {
         self.line_list(ui);
 
         ui.add_space(10.0);
-        let count = self.store.design.lines.len();
-        let title = if count > 1 { format!("Zeile {} gestalten", self.line + 1) } else { "Gestalten".into() };
-        heading(ui, &title);
+        heading(ui, &format!("Zeile {} gestalten", self.line + 1));
         self.font_picker(ui);
         let used = self.preview.as_ref().and_then(|p| p.out.sizes_pt.get(self.line).copied()).unwrap_or(20.0);
         let line = &mut self.store.design.lines[self.line];
@@ -411,7 +484,7 @@ impl App {
                 line.size_pt = Some(size);
             }
         });
-        if count > 1 && ui.button("Für alle Zeilen übernehmen").clicked() {
+        if ui.button("Für alle Zeilen übernehmen").clicked() {
             let style = self.store.design.lines[self.line].clone();
             for line in &mut self.store.design.lines {
                 *line = style.with_text(std::mem::take(&mut line.text));
@@ -465,6 +538,11 @@ impl App {
             self.use_picture(store::import_file(&path));
         }
 
+        ui.scope(|ui| {
+            theme::square(ui);
+            ui.checkbox(&mut self.store.design.frame, "Zierlinie").on_hover_text("Feiner Rahmen mit runden Ecken");
+        });
+
         ui.add_space(10.0);
         heading(ui, "Druckstärke");
         ui.horizontal(|ui| {
@@ -475,6 +553,8 @@ impl App {
     fn font_picker(&mut self, ui: &mut Ui) {
         ui.scope(|ui| {
             let button = theme::popup_button(ui, &self.store.design.lines[self.line].font);
+            #[cfg(test)]
+            ui.data_mut(|d| d.insert_temp(Id::unique("schriftfeld"), button.rect));
             let popup = egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             if button.clicked() {
                 self.font_search.clear();
@@ -748,6 +828,7 @@ fn focus_line(ctx: &egui::Context, i: usize, from: usize, to: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use render::LINES;
 
     fn step(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) {
         let input = egui::RawInput {
@@ -779,7 +860,7 @@ mod tests {
     fn schrift_suchen_und_mit_enter_waehlen() {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
-        let pos = app_font_button(&ctx, &mut app);
+        let pos = ctx.data(|d| d.get_temp::<Rect>(Id::unique("schriftfeld"))).unwrap().center();
         let click = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -798,14 +879,11 @@ mod tests {
         assert_eq!(app.store.design.lines[0].text, "");
     }
 
-    /// Mitte des Schriftfelds: knapp unter der Überschrift „Gestalten“.
-    fn app_font_button(ctx: &egui::Context, app: &mut App) -> egui::Pos2 {
-        step(ctx, app, vec![]);
-        pos2(184.0, 145.0)
-    }
-
     fn texts(app: &App) -> Vec<&str> {
-        app.store.design.lines.iter().map(|l| l.text.as_str()).collect()
+        let lines = &app.store.design.lines;
+        assert_eq!(lines.len(), LINES);
+        let used = lines.iter().rposition(|l| !l.text.is_empty()).map_or(0, |i| i + 1);
+        lines[..used].iter().map(|l| l.text.as_str()).collect()
     }
 
     #[test]
@@ -832,8 +910,24 @@ mod tests {
 
         step(&ctx, &mut app, vec![key(Key::ArrowDown, Modifiers::NONE)]);
         step(&ctx, &mut app, vec![egui::Event::Paste("a\r\nb\r\n".into())]);
-        assert_eq!(texts(&app).len(), 3);
-        assert_eq!(app.line, 2);
+        assert_eq!((texts(&app).len(), app.line), (3, 2));
+
+        // Enter überspringt freie Zeilen, so entstehen Leerzeilen.
+        for _ in 0..2 {
+            step(&ctx, &mut app, vec![key(Key::Enter, Modifiers::NONE)]);
+        }
+        step(&ctx, &mut app, vec![text("Ende")]);
+        assert_eq!((texts(&app)[3..].to_vec(), app.line), (vec!["", "Ende"], 4));
+
+        app.insert(&ctx, "★");
+        step(&ctx, &mut app, vec![text("!")]);
+        assert_eq!(texts(&app)[4], "Ende★!");
+
+        // Mehr als acht Zeilen: ablehnen statt Text zu verlieren.
+        let before = app.store.design.clone();
+        step(&ctx, &mut app, vec![egui::Event::Paste("1\n2\n3\n4\n5".into())]);
+        assert_eq!(app.store.design, before);
+        assert!(app.message.as_ref().is_some_and(|m| m.1));
     }
 
     /// Tippen, drehen, drucken, lostippen: ohne einen einzigen Mausklick.

@@ -30,6 +30,11 @@ pub fn apply(ctx: &egui::Context) {
     fonts.font_data.insert("Chicago".into(), Arc::new(chicago));
     // Fehlende Zeichen kommen weiterhin aus den mitgelieferten Schriften.
     fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "Chicago".into());
+    // Zierzeichen in den Eingabefeldern: Symbolschrift von Windows.
+    if let Ok(data) = std::fs::read("C:/Windows/Fonts/seguisym.ttf") {
+        fonts.font_data.insert("Symbole".into(), Arc::new(FontData::from_owned(data)));
+        fonts.families.entry(FontFamily::Proportional).or_default().insert(1, "Symbole".into());
+    }
     ctx.set_fonts(fonts);
     ctx.set_theme(egui::Theme::Light);
 

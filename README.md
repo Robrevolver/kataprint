@@ -2,18 +2,20 @@
 
 Etiketten auf dem Katasymbol T50M Pro drucken: Zeilen tippen und gestalten, Quer- oder Hochformat wählen, drucken. Eine einzige EXE für Windows, per USB, ohne Treiber, Konto oder Internet.
 
-**Stand:** 28.12.2026, Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh. Automatische Tests bestanden. Die erste Version ist mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, die Zeilengestaltung noch nicht gedruckt.
+**Stand:** 28.12.2026, Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh, Zierlinie und Zierzeichen, acht Zeilen. Automatische Tests bestanden. Die erste Version ist mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, die Zeilengestaltung noch nicht gedruckt.
 
 ## Bedienung
 
 `kataprint.exe` starten. Der Drucker muss an und per USB verbunden sein, die Herstellersoftware und die Web-App müssen geschlossen sein.
 
-- **Zeilen:** Jede Zeile hat eigene Schrift, Größe, Fett/Kursiv und Ausrichtung. Gestaltet wird die angeklickte Zeile, „Für alle Zeilen übernehmen“ überträgt sie.
-- **Umbruch** nur mit Enter, nie von selbst. Rücktaste am Zeilenanfang verbindet zwei Zeilen, eine Leerzeile gibt Abstand.
+- **Acht Zeilen:** Jede Zeile hat eigene Schrift, Größe, Fett/Kursiv und Ausrichtung. Gestaltet wird die angeklickte Zeile, „Für alle Zeilen übernehmen“ überträgt sie.
+- **Umbruch** nur mit Enter, nie von selbst. Rücktaste am Zeilenanfang verbindet zwei Zeilen. Leere Zeilen zwischen beschriebenen geben Abstand, davor und danach zählen sie nicht.
+- **Zierzeichen:** Auswahl mit Sternen, Ranken und Symbolen, wird am Cursor eingefügt.
 - **Größe automatisch:** so groß, wie das Etikett es zulässt. Alle automatischen Zeilen sind gleich groß, Zeilen mit fester Größe behalten ihre.
 - **Quer- und Hochformat** per Knopf oder Strg+D. Alles ordnet sich neu an.
 - **Schriften:** alle in Windows installierten, mit Suche und Vorschau, zuletzt gedruckte zuerst.
 - **Dazu:** ein Bild (öffnen, ins Fenster ziehen oder Strg+V) oder ein QR-Code. Steht im Querformat links vom Text, im Hochformat darüber.
+- **Zierlinie:** feiner Rahmen mit runden Ecken und rundum gleichem Abstand zum Etikettenrand, per Häkchen an und aus. Der Inhalt rückt dafür nach innen.
 - **Strg+Enter** druckt. Danach ist die erste Zeile markiert: lostippen beginnt das nächste Etikett.
 - **Zuletzt gedruckt:** anklicken zum Übernehmen, Rechtsklick zum Entfernen.
 - Die Etikettengröße meldet die eingelegte Rolle.

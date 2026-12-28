@@ -15,6 +15,18 @@ use crate::label::{DOTS_PER_MM, Label};
 const MARGIN_MM: f32 = 1.5;
 /// Abstand zwischen Bild und Text in mm.
 const GAP_MM: f32 = 1.5;
+/// Zierlinie: Stärke, Eckenradius und Abstand zum Inhalt in mm.
+const FRAME_MM: f32 = 0.4;
+const FRAME_RADIUS_MM: f32 = 2.0;
+const FRAME_GAP_MM: f32 = 1.1;
+/// Mindestabstand der Zierlinie zum Streifen, den der Druckkopf nicht erreicht.
+const FRAME_SAFE_MM: f32 = 0.25;
+/// So viele Zeilen hat ein Etikett.
+pub const LINES: usize = 8;
+/// Zierzeichen zum Einfügen. Gesetzt werden sie immer aus `ORNAMENT_FONT`,
+/// sonst nähme Windows für manche die bunte Emoji-Schrift.
+pub const ORNAMENTS: &str = "★☆✦✧✿❀❁❦❧☙♥♡♦♣♠◆◇■□●○✓✗☞☎✉✂☀☁☂☕♫⚠⚡←→↑↓";
+const ORNAMENT_FONT: &str = "Segoe UI Symbol";
 const LINE_HEIGHT: f32 = 1.15;
 const DOTS_PER_PT: f32 = 25.4 / 72.0 * DOTS_PER_MM;
 const MIN_PT: f32 = 4.0;
@@ -63,7 +75,7 @@ impl Line {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(from = "SavedDesign")]
 pub struct Design {
-    /// Immer mindestens eine Zeile.
+    /// Mindestens `LINES` Zeilen, auch leere.
     pub lines: Vec<Line>,
     pub landscape: bool,
     pub extra: Extra,
@@ -74,6 +86,8 @@ pub struct Design {
     pub qr: String,
     /// Anteil von Bild oder QR-Code am Etikett in Prozent.
     pub extra_percent: u8,
+    /// Zierlinie rundum.
+    pub frame: bool,
 }
 
 /// Gespeicherte Form. Die erste Version kannte nur einen Text für das ganze Etikett,
@@ -90,6 +104,7 @@ struct SavedDesign {
     photo: bool,
     qr: String,
     extra_percent: u8,
+    frame: bool,
 }
 
 impl Default for SavedDesign {
@@ -103,17 +118,21 @@ impl Default for SavedDesign {
             photo: false,
             qr: String::new(),
             extra_percent: 40,
+            frame: false,
         }
     }
 }
 
 impl From<SavedDesign> for Design {
     fn from(s: SavedDesign) -> Self {
-        let lines = if s.lines.is_empty() {
+        let mut lines: Vec<Line> = if s.lines.is_empty() {
             s.old.text.split('\n').map(|t| s.old.with_text(t.into())).collect()
         } else {
             s.lines
         };
+        if lines.len() < LINES {
+            lines.resize(LINES, Line::default());
+        }
         Self {
             lines,
             landscape: s.landscape,
@@ -122,6 +141,7 @@ impl From<SavedDesign> for Design {
             photo: s.photo,
             qr: s.qr,
             extra_percent: s.extra_percent,
+            frame: s.frame,
         }
     }
 }
@@ -203,7 +223,14 @@ impl Renderer {
         let mut b = Buffer::new_empty(Metrics::relative(px, LINE_HEIGHT));
         b.set_wrap(Wrap::None);
         b.set_size(None, None);
-        b.set_text(line.text.trim_end(), &attrs, Shaping::Advanced, None);
+        let ornament = Attrs::new().family(Family::Name(ORNAMENT_FONT));
+        // Abschnitte aus Zierzeichen und aus normalem Text abwechselnd.
+        let spans = line.text.trim_end().split_inclusive(|c| ORNAMENTS.contains(c)).flat_map(|part| {
+            let at = part.char_indices().last().filter(|(_, c)| ORNAMENTS.contains(*c)).map_or(part.len(), |(i, _)| i);
+            let (text, sign) = part.split_at(at);
+            [(text, attrs.clone()), (sign, ornament.clone())]
+        });
+        b.set_rich_text(spans.filter(|s| !s.0.is_empty()), &attrs, Shaping::Advanced, None);
         b.shape_until_scroll(&mut self.fonts, false);
         b
     }
@@ -227,19 +254,21 @@ impl Renderer {
 
     /// Zeichnet die Zeilen und liefert ihre Größen in Punkt und was nicht passt.
     fn text(&mut self, lines: &[Line], area: Area, page: &mut Bitmap) -> (Vec<f32>, Option<String>) {
-        // Leere Zeilen am Ende zählen nicht, dazwischen geben sie Abstand.
-        let used = lines.iter().rposition(|l| !l.text.trim().is_empty()).map_or(0, |i| i + 1);
-        let auto = self.auto_size(&lines[..used], area);
+        // Leere Zeilen davor und danach zählen nicht, dazwischen geben sie Abstand.
+        let filled = |l: &Line| !l.text.trim().is_empty();
+        let start = lines.iter().position(filled).unwrap_or(0);
+        let used = start..lines.iter().rposition(filled).map_or(start, |i| i + 1);
+        let auto = self.auto_size(&lines[used.clone()], area);
         let min = MIN_PT * DOTS_PER_PT;
         let mut problem = None;
-        if auto < min && lines[..used].iter().any(|l| l.size_pt.is_none()) {
+        if auto < min && lines[used.clone()].iter().any(|l| l.size_pt.is_none()) {
             problem = Some("Der Text passt nicht: Zeile umbrechen oder feste Größen verkleinern".to_owned());
         }
         let px_of = |l: &Line| l.size_pt.map_or(auto.max(min), |pt| pt * DOTS_PER_PT);
 
         let mut dots = Vec::new();
         let mut top = 0.0;
-        for (i, line) in lines[..used].iter().enumerate() {
+        for (i, line) in lines.iter().enumerate().take(used.end).skip(used.start) {
             let px = px_of(line);
             let buffer = self.layout(line, px);
             let free = area.w as f32 - Self::width(&buffer);
@@ -289,8 +318,17 @@ impl Renderer {
         let (ux, uy) = label.unreachable_mm(d.landscape);
         // Bei runden Etiketten zählt das größte Quadrat im Kreis.
         let round = if label.round { 0.147 * w.min(h) as f32 } else { 0.0 };
-        let mx = ((ux + MARGIN_MM) * DOTS_PER_MM + round) as usize;
-        let my = ((uy + MARGIN_MM) * DOTS_PER_MM + round) as usize;
+        let (mut mx, mut my) = (ux + MARGIN_MM, uy + MARGIN_MM);
+        if d.frame {
+            // Rundum gleicher Abstand zum Etikettenrand, damit die Linie dessen Form folgt.
+            // Nur wo der Druckkopf nicht hinkommt, rückt sie auf allen Seiten weiter nach innen.
+            let inset = MARGIN_MM.max(ux.max(uy) + FRAME_SAFE_MM);
+            draw_frame(&mut page, inset * DOTS_PER_MM, label.round);
+            mx = inset + FRAME_MM + FRAME_GAP_MM;
+            my = mx;
+        }
+        let mx = (mx * DOTS_PER_MM + round) as usize;
+        let my = (my * DOTS_PER_MM + round) as usize;
         let area = Area { x: mx, y: my, w: w.saturating_sub(2 * mx).max(8), h: h.saturating_sub(2 * my).max(8) };
 
         let has_text = d.has_text();
@@ -356,6 +394,25 @@ impl Renderer {
             }
         }
         out
+    }
+}
+
+/// Zeichnet die Zierlinie mit runden Ecken, auf runden Etiketten als Kreis.
+fn draw_frame(page: &mut Bitmap, inset: f32, round: bool) {
+    let (cx, cy) = (page.w as f32 / 2.0, page.h as f32 / 2.0);
+    let (hw, hh) = (cx - inset, cy - inset);
+    let radius = if round { hw.min(hh) } else { FRAME_RADIUS_MM * DOTS_PER_MM };
+    let width = FRAME_MM * DOTS_PER_MM;
+    for y in 0..page.h {
+        for x in 0..page.w {
+            // Abstand zur Außenkante des abgerundeten Rechtecks, innen negativ.
+            let dx = (x as f32 + 0.5 - cx).abs() - hw + radius;
+            let dy = (y as f32 + 0.5 - cy).abs() - hh + radius;
+            let edge = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
+            if edge <= 0.0 && edge > -width {
+                page.data[y * page.w + x] = 1;
+            }
+        }
     }
 }
 
@@ -469,8 +526,9 @@ mod tests {
     fn alte_etiketten_werden_uebernommen() {
         let old = r#"{"text":"Schrauben\nM4","font":"Georgia","bold":true,"heading":true,"side":"Left","size_pt":null,"landscape":false,"extra_percent":55}"#;
         let d: Design = serde_json::from_str(old).unwrap();
-        assert_eq!(d.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Schrauben", "M4"]);
-        assert!(d.lines.iter().all(|l| l.font == "Georgia" && l.bold && l.side == Side::Left));
+        assert_eq!(d.lines.len(), LINES);
+        assert_eq!(d.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>()[..3], ["Schrauben", "M4", ""]);
+        assert!(d.lines[..2].iter().all(|l| l.font == "Georgia" && l.bold && l.side == Side::Left));
         assert!(!d.landscape && d.extra_percent == 55);
         let again: Design = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert_eq!(again, d);
@@ -500,6 +558,54 @@ mod tests {
     fn langer_qr_code_wird_gemeldet() {
         let d = Design { extra: Extra::Qr, qr: "x".repeat(900), lines: lines(&["a"]), ..Design::default() };
         assert!(Renderer::new().render(&d, &Label::DEFAULT, None).problem.is_some());
+    }
+
+    /// Die Linie liegt am freien Rand, hat runde Ecken und Abstand zum Text.
+    #[test]
+    fn zierlinie_rundum_mit_abstand() {
+        let mut r = Renderer::new();
+        // 50 und 60 mm sind breiter als der Druckkopf: Die Linie muss trotzdem ganz gedruckt werden.
+        let wide = Label { length_mm: 50, width_mm: 80, ..Label::DEFAULT };
+        let wider = Label { length_mm: 60, width_mm: 80, ..Label::DEFAULT };
+        for (label, side, landscape) in
+            [(Label::DEFAULT, 12, true), (wide, 12, false), (wide, 12, true), (wider, 50, false), (wider, 50, true)]
+        {
+            let d = Design { lines: lines(&["Hallo"]), landscape, frame: true, ..Design::default() };
+            let page = r.render(&d, &label, None).page;
+            let at = |x: usize, y: usize| page.data[y * page.w + x];
+            assert_eq!(ink(&page), (side, side, page.w - side - 1, page.h - side - 1), "ungleicher Abstand");
+            let (ux, uy) = label.unreachable_mm(landscape);
+            assert!(side as f32 >= ux.max(uy) * DOTS_PER_MM, "Linie wird abgeschnitten");
+            assert_eq!(at(side, side), 0, "Ecke ist nicht rund");
+            let (mid, inside) = (page.h / 2, side + 3);
+            assert!((side..inside).all(|x| at(x, mid) == 1));
+            for y in side + 28..page.h - side - 28 {
+                assert!((inside..inside + 6).all(|x| at(x, y) == 0), "Text berührt die Linie");
+            }
+        }
+    }
+
+    #[test]
+    fn leerzeilen_am_rand_aendern_nichts() {
+        let mut r = Renderer::new();
+        let mut page = |t: &[&str]| r.render(&Design { lines: lines(t), ..Design::default() }, &Label::DEFAULT, None).page;
+        let plain = page(&["Eins", "Zwei"]);
+        assert_eq!(plain, page(&["", "", "Eins", "Zwei", "", ""]));
+        assert_ne!(plain, page(&["Eins", "", "Zwei"]));
+    }
+
+    /// Jedes Zierzeichen muss wirklich gedruckt werden, egal in welcher Schrift die Zeile steht.
+    #[test]
+    fn alle_zierzeichen_druckbar() {
+        let mut r = Renderer::new();
+        let mut seen: Vec<Bitmap> = Vec::new();
+        for c in ORNAMENTS.chars() {
+            let line = Line { font: "Georgia".into(), bold: true, ..Line::default() }.with_text(c.into());
+            let page = r.render(&Design { lines: vec![line], ..Design::default() }, &Label::DEFAULT, None).page;
+            assert!(page.data.iter().filter(|&&v| v == 1).count() > 300, "{c} fehlt");
+            assert!(!seen.contains(&page), "{c} sieht aus wie ein anderes Zeichen (Kästchen?)");
+            seen.push(page);
+        }
     }
 
     #[test]
