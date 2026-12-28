@@ -2,6 +2,12 @@
 
 Etiketten auf dem Katasymbol T50M Pro drucken: Zeilen tippen und gestalten, Quer- oder Hochformat wählen, drucken. Eine einzige EXE für Windows, per USB, ohne Treiber, Konto oder Internet.
 
+![Kataprint mit einem Beispieletikett](docs/kataprint.png)
+
+> **In English:** Kataprint is a small Windows program for printing labels on the Katasymbol T50M Pro over USB, with no driver, account or internet connection. Each line has its own font, size and alignment. The user interface is in German only. Unofficial project, not affiliated with the manufacturer. Tested only with a T50M Pro and 50 × 80 mm labels. Build it with `cargo build --release`.
+
+**Inoffizielles Projekt**, ohne Verbindung zum Hersteller des Druckers. Ausprobiert nur mit dem T50M Pro und Etiketten 50 × 80 mm, Nutzung auf eigene Gefahr.
+
 **Stand:** 28.12.2026, Zeilen einzeln gestaltbar, Optik im Stil des frühen Macintosh, Zierlinie und Zierzeichen, acht Zeilen. Automatische Tests bestanden. Die erste Version ist mit dem T50M Pro und Etiketten 50 × 80 mm ausprobiert, die Zeilengestaltung noch nicht gedruckt.
 
 ## Bedienung
@@ -49,6 +55,10 @@ Rust, egui/eframe 0.38, cosmic-text für den Textsatz, hidapi für USB.
 Das Druckprotokoll stammt aus [supvan-katasymbol-printer-web-ui](https://github.com/khromov/supvan-katasymbol-printer-web-ui) (MIT, siehe `LIZENZHINWEISE.md`). Ein Test vergleicht die Druckpuffer Byte für Byte mit deren Prüfwerten.
 
 Bewusst weggelassen: freies Verschieben von Elementen, Bluetooth, andere Druckermodelle.
+
+## Lizenz
+
+MIT, siehe `LICENSE`. Übernommene Teile und ihre Lizenzen stehen in `LIZENZHINWEISE.md`.
 
 ## Offene Punkte
 
